@@ -31,9 +31,14 @@ jobs:
           persist-credentials: false
           fetch-depth: 1
 
+      # Build with the latest stable Go: go.mod states the minimum version the
+      # module needs, which lacks the fixes of later patch releases.
+      - uses: carabiner-dev/actions/go/versions@2f56fd66c5ef961f72bca3dbacbbfbd9acc717ee # v1.3.2
+        id: go-versions
+
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
-          go-version-file: go.mod
+          go-version: ${{ steps.go-versions.outputs.GO_VERSION_STABLE }}
           check-latest: true
 
       - name: Set tag output
