@@ -127,6 +127,24 @@ source can be a directory (`fs:sboms/`), a release (`release:owner/repo@v1.0.0`)
 or anything else a collector driver reaches, and are read with protobom,
 so SPDX and CycloneDX documents work, bare or wrapped in an attestation.
 
+## Attesting Google Cloud Build builds
+
+`slsa-attester watch` also takes a Cloud Build build,
+`gcb://project/location/buildID`, and attests the images it built as
+provenance of the
+[Cloud Build watcher build type](docs/buildtypes/watcher-gcb/v1.md)
+(`https://slsa.dev/buildtypes/watcher-gcb/v1`), signed keyless as the
+service account it runs as:
+
+```sh
+slsa-attester watch gcb://acme-builds/us-central1/7d9a… \
+  --image us-central1-docker.pkg.dev/acme/images/widgets@sha256:…
+```
+
+It can run in a build of its own or, with `--allow-shared-build`, as a step
+of the build it attests, which then attests itself. See
+[How to attest a Google Cloud Build build](docs/howto-gcp.md).
+
 ## Attesting builds
 
 `slsa-attester build` writes build provenance over subjects given as files,
