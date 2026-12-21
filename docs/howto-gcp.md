@@ -28,6 +28,63 @@ A build in no particular location is `gcb://PROJECT/BUILD_ID`.
   a git source. The provenance names the repository and commit the build
   reports; a build of uploaded source reports none and is refused.
 
+## Getting the attester
+
+A build that signs provenance should know what it runs. Download the
+attester from its release and verify it against its own provenance before
+running it: every release is attested by the attester itself, from a job
+apart from the one that built it (see the README).
+
+In Cloud Build that is two steps. The first downloads the binary and the
+release's attestations; the second verifies one against the other and
+fails the build when they do not match, so nothing unverified runs:
+
+```yaml
+substitutions:
+  _ATTESTER_VERSION: v0.2.0   # the release to use
+
+steps:
+  - id: fetch-attester
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
+    entrypoint: bash
+    args:
+      - -c
+      - |
+        set -e
+        mkdir -p /workspace/.attester
+        base="https://github.com/slsa-framework/attester/releases/download/${_ATTESTER_VERSION}"
+        curl -fsSL -o /workspace/.attester/slsa-attester "$$base/slsa-attester-${_ATTESTER_VERSION}-linux-amd64"
+        curl -fsSL -o /workspace/.attester/attestations.intoto.jsonl "$$base/attestations.intoto.jsonl"
+
+  - id: verify-attester
+    name: ghcr.io/carabiner-dev/ampel@sha256:51b9a4c2a68d500b861f26e17588db0d6c66677c022041bb8729cd15c98d9642
+    args:
+      - verify
+      - /workspace/.attester/slsa-attester
+      - --attestation=/workspace/.attester/attestations.intoto.jsonl
+      - --policy=git+https://github.com/policylabs/policies@1ece445d2c84e853017d042874abda9df993fd89#slsa/slsa-builder-id.json
+      - --context=builderId:https://github.com/slsa-framework/attester/.github/workflows/release.yaml@refs/tags/${_ATTESTER_VERSION}
+      - --signer=sigstore(regexp)::https://token\.actions\.githubusercontent\.com::https://github\.com/slsa-framework/actions/\.github/workflows/attest_actions\.yml@.*
+```
+
+The verification is done with [AMPEL](https://github.com/carabiner-dev/ampel),
+whose image runs as a step with no shell. It checks three things:
+
+- the binary's digest is a subject of the release's provenance;
+- the provenance names the attester's own release workflow, at the tag
+  asked for, as its builder;
+- the provenance is signed by the `slsa-framework/actions` workflow that
+  attests the attester's releases.
+
+Pin the image by digest and the policy by commit, as above, so that what
+verifies the attester does not change under the build. The steps that
+follow run `/workspace/.attester/slsa-attester` (after `chmod +x`): they
+are reached only when the verification passed, so it must not be allowed
+to fail (`allowFailure`).
+
+The same check with the SLSA Verifier, where one is at hand, is the command
+under *Installing* in the README.
+
 ## What is attested
 
 - **Images the build declares.** A build configuration that lists its images
@@ -54,15 +111,18 @@ can listen to.
 ```yaml
 # attest.cloudbuild.yaml, run as attester@PROJECT.iam.gserviceaccount.com
 steps:
+  # ... fetch-attester and verify-attester, as above ...
+
   - id: attest
-    name: golang
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     entrypoint: bash
     args:
       - -c
       - |
         set -e
-        go install github.com/slsa-framework/attester@latest
-        attester watch "gcb://$PROJECT_ID/$LOCATION/${_WATCHED_BUILD}" \
+        chmod +x /workspace/.attester/slsa-attester
+        /workspace/.attester/slsa-attester watch \
+          "gcb://$PROJECT_ID/$LOCATION/${_WATCHED_BUILD}" \
           --image "${_IMAGE}" -o /workspace/provenance.json
 ```
 
@@ -86,8 +146,10 @@ steps:
         go install github.com/google/ko@latest
         ko build ./cmd/widgets --bare --image-refs=/workspace/image-ref
 
+  # ... fetch-attester and verify-attester, as above ...
+
   - id: provenance
-    name: golang
+    name: gcr.io/google.com/cloudsdktool/cloud-sdk:slim
     entrypoint: bash
     env:
       # Cloud Build's own names for the build, passed on so the attester
@@ -99,8 +161,8 @@ steps:
       - -c
       - |
         set -e
-        go install github.com/slsa-framework/attester@latest
-        attester watch --allow-shared-build \
+        chmod +x /workspace/.attester/slsa-attester
+        /workspace/.attester/slsa-attester watch --allow-shared-build \
           --watch-steps build \
           --image @/workspace/image-ref \
           -o /workspace/provenance.json
@@ -115,7 +177,9 @@ that had already finished when it started. Each must have succeeded.
 build attests itself.** The `build` step runs as the same service account
 that signs. It, or anything it compiles and runs, could ask the metadata
 server for the same token and sign a provenance saying anything; a step
-that runs first can also replace what the `provenance` step executes. The
+that runs first can also replace what the `provenance` step executes,
+the verified attester included: it sits in the workspace every step
+shares. The
 attester refuses to run this way unless told to. What such a provenance
 gives is a signed record, by the build's own account, of which build and
 commit produced an image: useful to find out what happened, not evidence
