@@ -41,7 +41,7 @@ fails the build when they do not match, so nothing unverified runs:
 
 ```yaml
 substitutions:
-  _ATTESTER_VERSION: v0.2.0   # the release to use
+  _ATTESTER_VERSION: v0.1.4   # the release to use; v0.1.4 is the first to watch Cloud Build
 
 steps:
   - id: fetch-attester
@@ -57,7 +57,7 @@ steps:
         curl -fsSL -o /workspace/.attester/attestations.intoto.jsonl "$$base/attestations.intoto.jsonl"
 
   - id: verify-attester
-    name: ghcr.io/carabiner-dev/ampel@sha256:51b9a4c2a68d500b861f26e17588db0d6c66677c022041bb8729cd15c98d9642
+    name: ghcr.io/policylabs/ampel@sha256:8f08c0bdb4c55f50586e1a0e58749c97ab7870be26879edf0efbf9d6202a653c # v1.5.0
     args:
       - verify
       - /workspace/.attester/slsa-attester
@@ -67,7 +67,7 @@ steps:
       - --signer=sigstore(regexp)::https://token\.actions\.githubusercontent\.com::https://github\.com/slsa-framework/actions/\.github/workflows/attest_actions\.yml@.*
 ```
 
-The verification is done with [AMPEL](https://github.com/carabiner-dev/ampel),
+The verification is done with [AMPEL](https://github.com/policylabs/ampel),
 whose image runs as a step with no shell. It checks three things:
 
 - the binary's digest is a subject of the release's provenance;
